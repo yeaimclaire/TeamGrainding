@@ -1,0 +1,22 @@
+{
+  "profile": "product-admin",
+  "sourceRoots": ["src"],
+  "locale": "id-ID",
+  "canonicalMap": "UX-CONTRACT.md",
+  "requiredCapabilities": ["Select/Listbox", "Date", "Form", "Scrollbar", "Toast", "CRUD"],
+  "ownership": { "Select/Listbox": "native", "Date": "native" },
+  "requiredCommands": ["format", "lint", "typecheck", "build", "unit", "e2e", "api"],
+  "commands": {
+    "format": "npm run format:check",
+    "lint": "npm run lint",
+    "typecheck": "npm run typecheck",
+    "build": "npm run build",
+    "unit": "npm test",
+    "e2e": "npm run test:e2e",
+    "api": ".venv/bin/python -m pytest -q backend/tests"
+  },
+  "evidence": {
+    "crudFullFlow": "tests/workflow.spec.ts",
+    "failurePaths": "backend/tests/test_workflows.py"
+  }
+}
