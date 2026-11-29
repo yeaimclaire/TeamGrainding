@@ -1,6 +1,5 @@
 import {
   ArrowUpRight,
-  CalendarDays,
   ClipboardList,
   Flag,
   Leaf,
@@ -9,7 +8,6 @@ import {
   Recycle,
   Scale,
   Sprout,
-  Wheat,
 } from "lucide-react";
 import { useCallback } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -22,12 +20,14 @@ import {
   Chevron,
   EmptyState,
   Figure,
+  Metric,
   PageTitle,
+  PlanStatus,
   ResourceState,
   SectionTitle,
   spreadLabels,
 } from "../components/ui";
-import { day, quantity, routeId, today } from "../format";
+import { day, routeId, today } from "../format";
 import { useResource, useSession } from "../state";
 import type { Context, Observation, Plan, Residue } from "../types";
 import { HarvestPlanCard } from "./harvest";
@@ -73,49 +73,43 @@ export function CultivationContextCard({ context }: { context: Context }) {
 }
 
 function HarvestSummary({ plan, context }: { plan: Plan; context: Context }) {
+  const unit = plan.satuan.kode;
   const percentage = Math.round(
     (Number(plan.total_realisasi) / Number(plan.target_berlaku.jumlah)) * 100,
   );
   return (
     <section className="harvest-summary" aria-label="Ringkasan panen">
-      <div className="harvest-summary-top">
-        <div>
-          <div className="summary-label">
-            <Wheat size={17} aria-hidden="true" /> Panen tercatat
-          </div>
-          <Figure value={plan.total_realisasi} unit={plan.satuan.kode} />
+      <div className="section-heading">
+        <div className="harvest-summary-title">
+          <h2>Rencana panen</h2>
+          <PlanStatus status={plan.status} />
         </div>
-        <Link
-          to={`/petani/panen/${plan.id_rencana}`}
-          className="summary-link"
-          aria-label={`Lihat rencana panen ${context.komoditas}`}
-        >
-          <ArrowUpRight size={23} aria-hidden="true" />
+        <Link to={`/petani/panen/${plan.id_rencana}`} className="text-action">
+          Lihat detail
+          <span className="sr-only"> rencana panen {context.komoditas}</span>
+          <ArrowUpRight size={16} aria-hidden="true" />
         </Link>
       </div>
-      <div className="progress-label">
-        <span>
-          <Flag size={15} aria-hidden="true" /> Target{" "}
-          {quantity(plan.target_berlaku.jumlah, plan.satuan.kode)}
-        </span>
-        <span className="summary-percent">
-          {percentage.toLocaleString("id-ID")}%
-        </span>
+      <div className="figure-pair">
+        <Metric label="Target panen" icon={Flag} variant="target">
+          <Figure value={plan.target_berlaku.jumlah} unit={unit} />
+          <p>{day(plan.target_berlaku.tanggal)}</p>
+        </Metric>
+        <Metric label="Hasil tercatat" icon={Scale} variant="actual">
+          <Figure value={plan.total_realisasi} unit={unit} />
+          <p>{plan.jumlah_realisasi} catatan panen</p>
+        </Metric>
       </div>
-      <progress
-        max={100}
-        value={Math.min(100, percentage)}
-        aria-label="Persentase hasil tercatat dibanding target panen"
-      />
-      <div className="summary-footer">
-        <span>
-          <CalendarDays size={16} aria-hidden="true" /> Target{" "}
-          {day(plan.target_berlaku.tanggal)}
-        </span>
-        <span>
-          <Scale size={16} aria-hidden="true" /> {plan.jumlah_realisasi} catatan
-          panen
-        </span>
+      <div className="progress-block">
+        <div className="progress-label">
+          <span>Hasil tercatat dibanding target</span>
+          <strong>{percentage.toLocaleString("id-ID")}%</strong>
+        </div>
+        <progress
+          max={100}
+          value={Math.min(100, percentage)}
+          aria-label="Persentase hasil tercatat dibanding target panen"
+        />
       </div>
     </section>
   );
@@ -149,7 +143,10 @@ export function Home() {
         );
         return (
           <>
-            <PageTitle title="Ringkasan budidaya" />
+            <PageTitle
+              title="Ringkasan budidaya"
+              eyebrow={`Halo, ${me.nama}`}
+            />
             {contexts.length > 1 && (
               <div className="filters">
                 <label>
@@ -171,27 +168,23 @@ export function Home() {
             )}
             <div className="home-grid">
               <section className="overview">
-                <div className="overview-head">
-                  <div className="overview-identity">
-                    <span className="icon-tile tile-large">
-                      <Sprout size={29} aria-hidden="true" />
+                <Link
+                  className="list-card overview-head"
+                  to={`/petani/konteks/${context.id_tanam}`}
+                >
+                  <span className="icon-tile icon-tile-large">
+                    <Sprout size={24} aria-hidden="true" />
+                  </span>
+                  <span className="overview-identity">
+                    <h2>{context.komoditas}</h2>
+                    <span className="overview-meta">
+                      <MapPin size={14} aria-hidden="true" /> {context.lahan}{" "}
+                      <span aria-hidden="true">·</span> Tanam{" "}
+                      {day(context.tanggal_tanam)}
                     </span>
-                    <div>
-                      <h2>{context.komoditas}</h2>
-                      <p>
-                        <MapPin size={15} aria-hidden="true" /> {context.lahan}{" "}
-                        <span aria-hidden="true">·</span> Tanam{" "}
-                        {day(context.tanggal_tanam)}
-                      </p>
-                    </div>
-                  </div>
-                  <Link
-                    className="text-action"
-                    to={`/petani/konteks/${context.id_tanam}`}
-                  >
-                    Lihat konteks <ArrowUpRight size={16} aria-hidden="true" />
-                  </Link>
-                </div>
+                  </span>
+                  <Chevron />
+                </Link>
                 {plan ? (
                   <HarvestSummary plan={plan} context={context} />
                 ) : (
@@ -218,10 +211,10 @@ export function Home() {
                         : "/petani/panen"
                     }
                   >
-                    <span className="icon-tile tone-target">
-                      <Scale size={19} aria-hidden="true" />
+                    <span className="icon-tile">
+                      <Scale size={20} aria-hidden="true" />
                     </span>
-                    <span>
+                    <span className="quick-label">
                       {plan?.status === "aktif" &&
                       me.izin.includes("create_harvest")
                         ? "Catat hasil panen"
@@ -234,9 +227,9 @@ export function Home() {
                     to={`/petani/konteks/${context.id_tanam}${me.izin.includes("create_observation") ? "?aksi=pengamatan" : ""}`}
                   >
                     <span className="icon-tile">
-                      <ClipboardList size={19} aria-hidden="true" />
+                      <ClipboardList size={20} aria-hidden="true" />
                     </span>
-                    <span>
+                    <span className="quick-label">
                       {me.izin.includes("create_observation")
                         ? "Catat kondisi tanaman"
                         : "Lihat pengamatan tanaman"}
@@ -248,9 +241,9 @@ export function Home() {
                     to={`/petani/residu?konteks=${context.id_tanam}${me.izin.includes("create_residue") ? "&aksi=baru" : ""}`}
                   >
                     <span className="icon-tile">
-                      <Recycle size={19} aria-hidden="true" />
+                      <Recycle size={20} aria-hidden="true" />
                     </span>
-                    <span>
+                    <span className="quick-label">
                       {me.izin.includes("create_residue")
                         ? "Catat residu"
                         : "Lihat residu"}

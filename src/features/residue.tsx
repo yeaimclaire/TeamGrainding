@@ -27,8 +27,10 @@ import {
   originLabels,
   PageTitle,
   ResidueStatusIndicator,
+  residueTones,
   ResourceState,
   SectionTitle,
+  SegmentedControl,
   statusLabels,
   Timeline,
   TimelineRow,
@@ -58,7 +60,7 @@ export function ResidueCard({
       to={`/petani/residu/${residue.id_residu}`}
     >
       <span className="icon-tile">
-        <Leaf size={21} aria-hidden="true" />
+        <Leaf size={20} aria-hidden="true" />
       </span>
       <div className="card-title">
         <h3>{residue.jenis_bahan}</h3>
@@ -132,6 +134,19 @@ export function ResidueList() {
             }
           />
           <div className="filters">
+            <SegmentedControl
+              label="Status penanganan"
+              value={status}
+              onChange={(value) => setFilter("status", value)}
+              options={[
+                { value: "", label: "Semua" },
+                ...Object.entries(statusLabels).map(([value, label]) => ({
+                  value,
+                  label,
+                  tone: residueTones[value as keyof typeof residueTones],
+                })),
+              ]}
+            />
             {contexts.length > 1 && (
               <label>
                 Konteks tanam
@@ -148,20 +163,6 @@ export function ResidueList() {
                 </select>
               </label>
             )}
-            <label>
-              Status penanganan
-              <select
-                value={status}
-                onChange={(event) => setFilter("status", event.target.value)}
-              >
-                <option value="">Semua status</option>
-                {choices(statusLabels).map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
           <section>
             <SectionTitle title="Catatan residu" />
@@ -389,7 +390,8 @@ export function TreatmentRows({
           icon={plans ? ClipboardList : CheckCircle2}
           tone={plans ? "info" : "success"}
           title={item.metode}
-          meta={`${day(item.tanggal)} · ${item.oleh.nama}`}
+          when={day(item.tanggal)}
+          actor={item.oleh.nama}
           action={
             !readOnly &&
             item.bisa_batal && (
@@ -497,14 +499,14 @@ export function ResidueScreen() {
               </Link>
             </div>
             <div className="metric-grid">
-              <Metric icon={Leaf} label="Perkiraan jumlah" variant="target">
+              <Metric icon={Leaf} label="Perkiraan jumlah" variant="estimate">
                 <Figure
                   value={residue.jumlah_perkiraan}
                   unit={residue.satuan.kode}
                 />
                 <p>Perkiraan saat bahan ditemukan</p>
               </Metric>
-              <Metric icon={Scale} label="Sudah ditangani">
+              <Metric icon={Scale} label="Sudah ditangani" variant="actual">
                 <Figure
                   value={residue.total_ditangani}
                   unit={residue.satuan.kode}
@@ -570,7 +572,8 @@ export function ResidueScreen() {
                               ? "Residu ditutup"
                               : "Residu dibuka kembali"
                           }
-                          meta={`${stamp(item.waktu)} · ${item.oleh.nama}`}
+                          when={stamp(item.waktu)}
+                          actor={item.oleh.nama}
                         >
                           <p>{item.alasan}</p>
                         </TimelineRow>

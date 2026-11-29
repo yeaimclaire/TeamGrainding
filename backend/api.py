@@ -1,21 +1,20 @@
 """Farmer workflow API. All writes are atomic and replayable within the demo."""
 
 import hashlib
-import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from .analytics import insufficient_data
+from .analytics import AdvisoryAnalytics, insufficient_data
 from .contracts import (
     CATEGORIES,
     METHODS,
@@ -40,6 +39,7 @@ from .db import (
     Receipt,
     Residue,
     Review,
+    ReviewAttribution,
     Revision,
     Treatment,
     initialize,
@@ -71,12 +71,14 @@ from .domain import (
     require,
     require_choice,
     residue_view,
+    review_decision,
     scope,
+    timestamp,
+    who,
     write_audit,
 )
 from .manager import manager_router
 
-LOGGER = logging.getLogger(__name__)
 PREFIX = "/api/v1"
 
 
@@ -87,8 +89,14 @@ def get_session(request: Request):
 
 def current_actor(request: Request):
     # This adapter accepts only the seeded demo identity. Coordinator auth supplies this dependency later.
+    if not request.app.state.demo:
+        raise Problem(
+            401, "FARMER_SESSION", "Masuk ke ruang kerja Petani terlebih dahulu."
+        )
     with Session(request.app.state.engine) as session:
         row = session.get(Farmer, 1)
+        if row is None or row.peran != "petani":
+            raise Problem(401, "FARMER_SESSION", "Ruang kerja Petani belum tersedia.")
         return Actor(row.id, row.nama, row.peran, row.kelompok)
 
 
@@ -111,7 +119,7 @@ def problem_response(error):
     )
 
 
-def mutate(session, actor, request, payload, apply, status=201):
+def mutate(session, actor, request, payload, apply, status=201, *, replay_check=None):
     key = request.headers.get("Idempotency-Key", "")
     try:
         if UUID(key).version != 4:
@@ -135,6 +143,8 @@ def mutate(session, actor, request, payload, apply, status=201):
                 "Kode penyimpanan sudah dipakai untuk catatan lain.",
                 "IDEMPOTENCY_CONFLICT",
             )
+        if replay_check is not None:
+            replay_check()
         return JSONResponse(receipt.response, status_code=status)
     response = jsonable_encoder(apply())
     session.add(
@@ -209,9 +219,8 @@ def create_app(
 
     app = FastAPI(title="Grainding · API", lifespan=lifespan)
     app.state.engine = engine
-    app.include_router(
-        manager_router(get_session, demo=demo, analytics_provider=analytics_provider)
-    )
+    app.state.demo = demo
+    advisory = AdvisoryAnalytics(analytics_provider)
 
     @app.exception_handler(Problem)
     async def domain_error(_, error):
@@ -334,61 +343,65 @@ def create_app(
         return {"items": plan_timeline(session, row, actor)}
 
     @app.get(f"{PREFIX}/rencana-panen/{{key}}/analitik")
-    def analytics(key: int, session: Db, actor: Me):
-        plan, _ = owned(session, actor, Plan, key)
-        _, _, revision_id = current_target(session, plan)
-        try:
-            return analytics_provider(plan.id, revision_id)
-        except Exception:
-            LOGGER.exception("Harvest analytics unavailable for demo plan %s", key)
-            raise Problem(
-                503, "ANALYTICS_UNAVAILABLE", "Perkiraan panen belum tersedia saat ini."
-            ) from None
+    def analytics(key: int, response: Response, session: Db, actor: Me):
+        response.headers["Cache-Control"] = "no-store"
+        return advisory.read(session, actor, key)
 
     @app.post(f"{PREFIX}/rencana-panen/{{key}}/tinjauan", status_code=201)
     def review_plan(
         key: int, data: ReviewInput, session: Db, actor: Me, request: Request
     ):
+        def scoped_plan():
+            return owned(session, actor, Plan, key)
+
         def apply():
-            plan, context = owned(session, actor, Plan, key)
-            require(actor, "revise_plan" if data.revisi else "review_plan")
+            plan, context = scoped_plan()
             active(plan)
             if data.versi != plan.versi:
                 conflict(
                     "Rencana sudah diubah. Muat data terbaru untuk melanjutkan.",
                     "VERSION_CONFLICT",
                 )
-            if data.id_perkiraan is not None:
-                # The shared forecast store must validate forecast IDs before this reference is activated.
-                invalid(
-                    "id_perkiraan", "Referensi perkiraan belum tersedia di demo ini."
-                )
             old_date, old_quantity, _ = current_target(session, plan)
             revision_input = data.revisi
-            if revision_input:
-                date_in_context(
-                    context,
-                    revision_input.tanggal_target_baru,
-                    "revisi.tanggal_target_baru",
-                )
-                if (old_date, old_quantity) == (
-                    revision_input.tanggal_target_baru,
-                    revision_input.jumlah_target_baru,
-                ):
-                    conflict(
-                        "Ubah tanggal atau jumlah target terlebih dahulu.", "NO_CHANGE"
+            new_date = (
+                (revision_input.tanggal_target_baru or old_date)
+                if revision_input
+                else old_date
+            )
+            new_quantity = (
+                (revision_input.jumlah_target_baru or old_quantity)
+                if revision_input
+                else old_quantity
+            )
+            revise = (old_date, old_quantity) != (new_date, new_quantity)
+            require(actor, "revise_plan" if revise else "review_plan")
+            reason = revision_input.alasan if revision_input else None
+            if revise:
+                if new_date != old_date:
+                    date_in_context(context, new_date, "revisi.tanggal_target_baru")
+                if not reason or len(reason) < 10:
+                    invalid(
+                        "revisi.alasan",
+                        "Masukkan alasan perubahan minimal 10 karakter.",
                     )
             review = entry(
                 session,
                 Review,
                 id_rencana=key,
-                keputusan=data.keputusan,
+                keputusan="revisi" if revise else "pertahankan",
+                id_perkiraan=advisory.linked_id(plan, actor, data),
                 status_analitik=data.status_analitik,
                 catatan=data.catatan,
                 created_by=actor.id,
             )
+            represented = context.id_petani if actor.peran == "pengurus" else None
+            if represented is not None:
+                session.add(
+                    ReviewAttribution(id_tinjauan=review.id, id_petani=represented)
+                )
             revision_id = None
-            if revision_input:
+            if revise:
                 revision = entry(
                     session,
                     Revision,
@@ -396,7 +409,9 @@ def create_app(
                     id_tinjauan=review.id,
                     tanggal_target_lama=old_date,
                     jumlah_target_lama=old_quantity,
-                    **revision_input.model_dump(),
+                    tanggal_target_baru=new_date,
+                    jumlah_target_baru=new_quantity,
+                    alasan=reason,
                     created_by=actor.id,
                 )
                 plan.versi += 1
@@ -404,11 +419,24 @@ def create_app(
             return {
                 "id_tinjauan": review.id,
                 "keputusan": review.keputusan,
+                "decision": review_decision(review.keputusan),
                 "id_revisi": revision_id,
+                "id_perkiraan": review.id_perkiraan,
+                "oleh": who(session, actor.id),
+                "atas_nama": who(session, represented)
+                if represented is not None
+                else None,
+                "waktu": timestamp(review.created_at),
                 "rencana": plan_view(session, plan),
             }
 
-        return mutate(session, actor, request, data, apply)
+        return mutate(session, actor, request, data, apply, replay_check=scoped_plan)
+
+    app.include_router(
+        manager_router(
+            get_session, demo=demo, advisory=advisory, submit_review=review_plan
+        )
+    )
 
     @app.post(f"{PREFIX}/rencana-panen/{{key}}/realisasi", status_code=201)
     def create_harvest(

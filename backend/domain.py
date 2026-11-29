@@ -16,6 +16,7 @@ from .db import (
     Plan,
     Residue,
     Review,
+    ReviewAttribution,
     Revision,
     Treatment,
     today,
@@ -89,7 +90,9 @@ def scope(actor):
     if actor.peran == "petani":
         return query.where(Cultivation.id_petani == actor.id)
     if actor.peran == "pengurus":
-        return query.where(Field.kelompok == actor.kelompok)
+        return query.join(Farmer, Farmer.id == Cultivation.id_petani).where(
+            Field.kelompok == actor.kelompok, Farmer.kelompok == actor.kelompok
+        )
     return query.where(False)
 
 
@@ -400,13 +403,23 @@ def plan_timeline(session, plan, actor):
     def selection(model):
         return session.scalars(select(model).where(model.id_rencana == plan.id))
 
-    def event(kind, row, data):
+    attributions = dict(
+        session.execute(
+            select(ReviewAttribution.id_tinjauan, ReviewAttribution.id_petani)
+            .join(Review)
+            .where(Review.id_rencana == plan.id)
+        ).all()
+    )
+
+    def event(kind, row, data, review_id=None):
+        represented = attributions.get(review_id)
         return {
             "id": f"{kind}-{row.id}",
             "jenis": kind,
             "waktu": timestamp(row.created_at),
             "oleh": who(session, row.created_by),
             "data": data,
+            **({"atas_nama": who(session, represented)} if represented else {}),
         }
 
     events = [
@@ -423,9 +436,12 @@ def plan_timeline(session, plan, actor):
                 review,
                 {
                     "keputusan": review.keputusan,
+                    "decision": review_decision(review.keputusan),
                     "catatan": review.catatan,
                     "status_analitik": review.status_analitik,
+                    "id_perkiraan": review.id_perkiraan,
                 },
+                review.id,
             )
         )
     for revision in selection(Revision):
@@ -440,6 +456,7 @@ def plan_timeline(session, plan, actor):
                     "jumlah_baru": amount(revision.jumlah_target_baru),
                     "alasan": revision.alasan,
                 },
+                revision.id_tinjauan,
             )
         )
     for harvest in selection(Harvest):
@@ -461,3 +478,7 @@ def plan_timeline(session, plan, actor):
         for item in audit_view(session, "rencana", plan.id)
     )
     return sorted(events, key=lambda item: item["waktu"], reverse=True)
+
+
+def review_decision(value):
+    return "revise" if value == "revisi" else "maintain"

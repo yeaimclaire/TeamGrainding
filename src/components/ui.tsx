@@ -1,19 +1,13 @@
 import {
   ArrowLeft,
   ArrowRight,
-  CircleAlert,
-  Check,
-  CheckCircle2,
   ClipboardList,
-  Clock3,
   Info,
-  Leaf,
-  LoaderCircle,
   TriangleAlert,
-  X,
+  UserRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { ApiProblem } from "../api";
@@ -50,11 +44,13 @@ export function PageTitle({
   description,
   back,
   actions,
+  eyebrow,
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   back?: { to: string; label: string };
   actions?: ReactNode;
+  eyebrow?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -70,16 +66,17 @@ export function PageTitle({
     <header className="page-heading">
       {back && (
         <Link className="back-link" to={back.to}>
-          <ArrowLeft size={18} />
+          <ArrowLeft size={18} aria-hidden="true" />
           {back.label}
         </Link>
       )}
       <div className="heading-row">
-        <div>
+        <div className="heading-text">
+          {eyebrow && <p className="eyebrow">{eyebrow}</p>}
           <h1 ref={heading} tabIndex={-1}>
             {title}
           </h1>
-          {description && <p>{description}</p>}
+          {description && <p className="heading-description">{description}</p>}
         </div>
         {actions && <div className="heading-actions">{actions}</div>}
       </div>
@@ -129,51 +126,95 @@ export function ActionLink({
   );
 }
 
+export type Tone =
+  "neutral" | "success" | "warning" | "info" | "partial" | "danger";
+
 export function Badge({
   children,
   icon: Icon,
   tone = "neutral",
+  dot = false,
 }: {
   children: ReactNode;
   icon?: LucideIcon;
-  tone?: "neutral" | "success" | "warning" | "info" | "danger";
+  tone?: Tone;
+  dot?: boolean;
 }) {
   return (
     <span className={`badge badge-${tone}`}>
       {Icon && <Icon size={14} aria-hidden="true" />}
+      {!Icon && dot && <span className="badge-dot" aria-hidden="true" />}
       {children}
     </span>
   );
 }
 
+export const residueTones: Record<ResidueStatus, Tone> = {
+  perlu_tindak_lanjut: "warning",
+  direncanakan: "info",
+  sebagian: "partial",
+  selesai: "success",
+};
+
 export function ResidueStatusIndicator({ status }: { status: ResidueStatus }) {
-  const styles = {
-    perlu_tindak_lanjut: { icon: CircleAlert, tone: "warning" },
-    direncanakan: { icon: ClipboardList, tone: "info" },
-    sebagian: { icon: Clock3, tone: "info" },
-    selesai: { icon: CheckCircle2, tone: "success" },
-  } as const;
-  return <Badge {...styles[status]}>{statusLabels[status]}</Badge>;
+  return (
+    <Badge tone={residueTones[status]} dot>
+      {statusLabels[status]}
+    </Badge>
+  );
 }
 
-export function PlanStatus({
-  status,
-}: {
-  status: "aktif" | "ditutup" | "dibatalkan";
-}) {
-  if (status === "aktif")
-    return (
-      <Badge tone="success" icon={Leaf}>
-        Aktif
-      </Badge>
-    );
+export const planLabels = {
+  aktif: "Aktif",
+  ditutup: "Ditutup",
+  dibatalkan: "Dibatalkan",
+} as const;
+export const planTones: Record<keyof typeof planLabels, Tone> = {
+  aktif: "success",
+  ditutup: "neutral",
+  dibatalkan: "danger",
+};
+
+export function PlanStatus({ status }: { status: keyof typeof planLabels }) {
   return (
-    <Badge
-      tone={status === "ditutup" ? "neutral" : "danger"}
-      icon={status === "ditutup" ? Check : X}
-    >
-      {status === "ditutup" ? "Ditutup" : "Dibatalkan"}
+    <Badge tone={planTones[status]} dot>
+      {planLabels[status]}
     </Badge>
+  );
+}
+
+export function SegmentedControl<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string; tone?: Tone }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="segmented-field">
+      <span className="segmented-label" id={id}>
+        {label}
+      </span>
+      <div className="segmented" role="group" aria-labelledby={id}>
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            className={`segment${option.tone ? ` segment-${option.tone}` : ""}`}
+            aria-pressed={option.value === value}
+            onClick={() => onChange(option.value)}
+          >
+            {option.tone && <span className="badge-dot" aria-hidden="true" />}
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -196,8 +237,10 @@ export function Figure({
 export function LoadingSkeleton() {
   return (
     <div className="loading" role="status">
-      <LoaderCircle aria-hidden="true" className="spin" size={20} /> Memuat
-      catatan…
+      <span className="skeleton skeleton-title" aria-hidden="true" />
+      <span className="skeleton skeleton-card" aria-hidden="true" />
+      <span className="skeleton skeleton-card" aria-hidden="true" />
+      <span className="loading-text">Memuat catatan…</span>
     </div>
   );
 }
@@ -211,7 +254,9 @@ export function ErrorState({
 }) {
   return (
     <div className="feedback feedback-error" role="alert">
-      <TriangleAlert size={21} aria-hidden="true" />
+      <span className="icon-tile icon-tile-danger">
+        <TriangleAlert size={20} aria-hidden="true" />
+      </span>
       <div>
         <h2>Catatan belum dapat dimuat</h2>
         <p>{problem.message}</p>
@@ -231,15 +276,17 @@ export function EmptyState({
   title,
   description,
   action,
+  icon: Icon = ClipboardList,
 }: {
   title: string;
   description: string;
   action?: ReactNode;
+  icon?: LucideIcon;
 }) {
   return (
-    <div className="feedback">
+    <div className="feedback feedback-empty">
       <span className="icon-tile">
-        <ClipboardList size={21} aria-hidden="true" />
+        <Icon size={20} aria-hidden="true" />
       </span>
       <div>
         <h3>{title}</h3>
@@ -281,12 +328,14 @@ export function Metric({
   icon: LucideIcon;
   label: string;
   children: ReactNode;
-  variant?: "plain" | "target";
+  variant?: "plain" | "target" | "actual" | "estimate";
 }) {
   return (
     <section className={`metric metric-${variant}`}>
       <h3>
-        <Icon size={18} aria-hidden="true" />
+        <span className="metric-icon">
+          <Icon size={17} aria-hidden="true" />
+        </span>
         {label}
       </h3>
       {children}
@@ -310,29 +359,37 @@ export function Timeline({
 
 export function TimelineRow({
   title,
-  meta,
+  when,
+  actor,
   children,
   action,
   icon: Icon,
   tone = "neutral",
 }: {
   title: string;
-  meta: string;
+  when: string;
+  actor?: ReactNode;
   children?: ReactNode;
   action?: ReactNode;
   icon: LucideIcon;
-  tone?: "neutral" | "success" | "warning" | "info";
+  tone?: Tone;
 }) {
   return (
     <li className="timeline-row">
       <span className={`timeline-icon badge-${tone}`}>
-        <Icon size={17} aria-hidden="true" />
+        <Icon size={16} aria-hidden="true" />
       </span>
       <div className="timeline-content">
         <div className="timeline-heading">
           <h3>{title}</h3>
-          <small>{meta}</small>
+          <small>{when}</small>
         </div>
+        {actor && (
+          <p className="timeline-actor">
+            <UserRound size={15} aria-hidden="true" />
+            <span>{actor}</span>
+          </p>
+        )}
         {children}
         {action}
       </div>

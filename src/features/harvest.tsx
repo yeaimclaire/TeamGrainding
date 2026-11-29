@@ -1,7 +1,6 @@
 import {
   ArrowUpRight,
   CalendarDays,
-  Check,
   ClipboardCheck,
   Flag,
   History,
@@ -12,7 +11,7 @@ import {
   Wheat,
   X,
 } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, collect, post } from "../api";
 import { choices, notes, options, WorkForm } from "../components/form";
@@ -44,6 +43,7 @@ import {
 import { useResource, useSession } from "../state";
 import type { Context, Plan, PlanEvent } from "../types";
 import { getContext, loadContexts } from "./cultivation";
+import { isPlanReview, PlanReview } from "./planReview";
 import { ObservationSummary } from "../components/observation";
 
 export function HarvestPlanCard({
@@ -58,8 +58,8 @@ export function HarvestPlanCard({
       className="list-card plan-card"
       to={`/petani/panen/${plan.id_rencana}`}
     >
-      <span className="icon-tile tone-target">
-        <Wheat size={22} aria-hidden="true" />
+      <span className="icon-tile">
+        <Wheat size={20} aria-hidden="true" />
       </span>
       <div>
         <h3>Panen {day(plan.target_berlaku.tanggal)}</h3>
@@ -255,7 +255,19 @@ export function HarvestHistoryTimeline({
   return (
     <Timeline label="Linimasa panen">
       {events.map((event) => {
-        const meta = `${stamp(event.waktu)} · ${event.oleh.nama}`;
+        const when = stamp(event.waktu);
+        const actor = (
+          <>
+            {event.oleh.nama}
+            {event.atas_nama && (
+              <span className="on-behalf">
+                {" "}
+                · atas nama {event.atas_nama.nama}
+              </span>
+            )}
+          </>
+        );
+        const meta = { when, actor };
         switch (event.jenis) {
           case "dibuat":
             return (
@@ -263,7 +275,7 @@ export function HarvestHistoryTimeline({
                 key={event.id}
                 icon={CalendarDays}
                 title="Rencana dibuat"
-                meta={meta}
+                {...meta}
               >
                 <p>
                   {quantity(event.data.jumlah, plan.satuan.kode)} untuk{" "}
@@ -281,7 +293,7 @@ export function HarvestHistoryTimeline({
                     ? "Keputusan untuk mengubah rencana"
                     : "Rencana dipertahankan"
                 }
-                meta={meta}
+                {...meta}
               >
                 {event.data.catatan && <p>{event.data.catatan}</p>}
               </TimelineRow>
@@ -292,21 +304,43 @@ export function HarvestHistoryTimeline({
                 key={event.id}
                 icon={Pencil}
                 title="Target diperbarui"
-                meta={meta}
+                {...meta}
                 tone="warning"
               >
-                <p>
-                  {quantity(event.data.jumlah_lama, plan.satuan.kode)} →{" "}
-                  {quantity(event.data.jumlah_baru, plan.satuan.kode)}
-                  {event.data.tanggal_lama !== event.data.tanggal_baru && (
-                    <>
-                      {" "}
-                      · {day(event.data.tanggal_lama)} →{" "}
-                      {day(event.data.tanggal_baru)}
-                    </>
+                <dl className="change-list">
+                  {event.data.jumlah_lama !== event.data.jumlah_baru && (
+                    <div>
+                      <dt>Jumlah target</dt>
+                      <dd className="change-values">
+                        <span className="value-old">
+                          {quantity(event.data.jumlah_lama, plan.satuan.kode)}
+                        </span>{" "}
+                        →{" "}
+                        <span className="value-new">
+                          {quantity(event.data.jumlah_baru, plan.satuan.kode)}
+                        </span>
+                      </dd>
+                    </div>
                   )}
-                </p>
-                <p>{event.data.alasan}</p>
+                  {event.data.tanggal_lama !== event.data.tanggal_baru && (
+                    <div>
+                      <dt>Tanggal target</dt>
+                      <dd className="change-values">
+                        <span className="value-old">
+                          {day(event.data.tanggal_lama)}
+                        </span>{" "}
+                        →{" "}
+                        <span className="value-new">
+                          {day(event.data.tanggal_baru)}
+                        </span>
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>Alasan</dt>
+                    <dd>{event.data.alasan}</dd>
+                  </div>
+                </dl>
               </TimelineRow>
             );
           case "realisasi":
@@ -315,7 +349,7 @@ export function HarvestHistoryTimeline({
                 key={event.id}
                 icon={Scale}
                 title={`Panen ${quantity(event.data.jumlah_aktual, plan.satuan.kode)}`}
-                meta={meta}
+                {...meta}
                 tone="success"
                 action={
                   !readOnly &&
@@ -350,7 +384,7 @@ export function HarvestHistoryTimeline({
                 key={event.id}
                 icon={History}
                 title={label}
-                meta={meta}
+                {...meta}
               >
                 <p>{event.data.alasan}</p>
               </TimelineRow>
@@ -434,8 +468,8 @@ function HarvestWorkspace({
     (allowed.includes("review_plan") || allowed.includes("revise_plan"));
   const unit = plan.satuan.kode;
   const gap = difference(plan.target_berlaku.jumlah, plan.total_realisasi);
-  const review =
-    action === "tinjau" || action === "revisi" || action === "pertahankan";
+  const review = isPlanReview(action);
+  const endpoint = `/rencana-panen/${plan.id_rencana}`;
   return (
     <>
       <PageTitle
@@ -479,7 +513,7 @@ function HarvestWorkspace({
             </p>
           )}
         </Metric>
-        <Metric label="Hasil tercatat" icon={Scale}>
+        <Metric label="Hasil tercatat" icon={Scale} variant="actual">
           <Figure value={plan.total_realisasi} unit={unit} />
           <p>{plan.jumlah_realisasi} catatan panen</p>
           <p>
@@ -490,34 +524,22 @@ function HarvestWorkspace({
         </Metric>
       </div>
       {review && canReview && (
-        <section className="surface content-panel review-panel block">
-          <SectionTitle
-            title="Keputusan petani"
-            description="Pilih berdasarkan kondisi tanaman dan catatan yang tersedia."
-          />
-          <div className="panel-actions">
-            {allowed.includes("review_plan") && (
-              <ActionLink
-                to={base + "?aksi=pertahankan"}
-                secondary
-                icon={Check}
-              >
-                Pertahankan rencana
-              </ActionLink>
-            )}
-            {allowed.includes("revise_plan") && (
-              <ActionLink to={base + "?aksi=revisi"} icon={Pencil}>
-                Ubah rencana
-              </ActionLink>
-            )}
-          </div>
-        </section>
+        <PlanReview
+          plan={plan}
+          loadPlan={() => api<Plan>(endpoint)}
+          plantedOn={context.tanggal_tanam}
+          description={`${context.komoditas} · ${context.lahan}`}
+          allowed={allowed}
+          action={action}
+          actionTo={(next) => base + "?aksi=" + next}
+          endpoint={endpoint}
+        />
       )}
       <div className="detail-grid block">
         <div className="stack">
           <section className="surface content-panel">
             <SectionTitle
-              title="Riwayat rencana dan panen"
+              title="Riwayat Perubahan"
               description="Perubahan target dan hasil dari setiap pencatatan."
             />
             <HarvestHistoryTimeline plan={plan} events={events} />
@@ -535,7 +557,7 @@ function HarvestWorkspace({
                 secondary
                 icon={ClipboardCheck}
               >
-                Tinjau rencana
+                Tinjau Rencana
               </ActionLink>
             </section>
           )}
@@ -601,15 +623,10 @@ function HarvestForms({
   events: PlanEvent[];
   allowed: string[];
 }) {
-  const [reviewPlan, setReviewPlan] = useState(plan);
   const active = plan.status === "aktif";
   const unit = plan.satuan.kode;
   const path = `/rencana-panen/${plan.id_rencana}`;
   const description = `${context.komoditas} · ${context.lahan}`;
-  const actionAllowed =
-    action === "revisi"
-      ? allowed.includes("revise_plan")
-      : action === "pertahankan" && allowed.includes("review_plan");
   const reason: FieldSpec = {
     name: "alasan",
     label: "Alasan",
@@ -663,87 +680,6 @@ function HarvestForms({
       />
     );
 
-  if (active && actionAllowed) {
-    const revise = action === "revisi";
-    const reviewReason = {
-      ...reason,
-      name: "revisi.alasan",
-      label: "Alasan perubahan",
-    };
-    return (
-      <WorkForm
-        title={revise ? "Ubah rencana panen" : "Pertahankan rencana"}
-        description={description}
-        cancelTo={base + "?aksi=tinjau"}
-        submitLabel={revise ? "Simpan perubahan" : "Pertahankan rencana"}
-        success={
-          revise
-            ? "Perubahan rencana tersimpan."
-            : "Keputusan untuk mempertahankan rencana tersimpan."
-        }
-        warning={
-          revise
-            ? `Target berlaku ${quantity(reviewPlan.target_berlaku.jumlah, unit)} · ${day(reviewPlan.target_berlaku.tanggal)}.`
-            : "Target panen yang berlaku akan tetap sama."
-        }
-        initial={
-          revise
-            ? {
-                "revisi.tanggal_target_baru": plan.target_berlaku.tanggal,
-                "revisi.jumlah_target_baru": plan.target_berlaku.jumlah.replace(
-                  ".",
-                  ",",
-                ),
-              }
-            : {}
-        }
-        fields={
-          revise
-            ? [
-                {
-                  name: "revisi.tanggal_target_baru",
-                  label: "Tanggal target",
-                  kind: "date",
-                  required: true,
-                  min: context.tanggal_tanam,
-                },
-                {
-                  name: "revisi.jumlah_target_baru",
-                  label: "Jumlah target",
-                  kind: "quantity",
-                  unit,
-                  required: true,
-                },
-                reviewReason,
-              ]
-            : [notes]
-        }
-        onConflict={async () => setReviewPlan(await api<Plan>(path))}
-        submissionScope={String(reviewPlan.versi)}
-        submit={async (value, key) => {
-          await post(
-            path + "/tinjauan",
-            {
-              versi: reviewPlan.versi,
-              keputusan: revise ? "revisi" : "pertahankan",
-              status_analitik: "unavailable",
-              catatan: value.catatan || null,
-              revisi: revise
-                ? {
-                    tanggal_target_baru: value["revisi.tanggal_target_baru"],
-                    jumlah_target_baru: parseQuantity(
-                      value["revisi.jumlah_target_baru"],
-                    ),
-                    alasan: value["revisi.alasan"],
-                  }
-                : null,
-            },
-            key,
-          );
-        }}
-      />
-    );
-  }
   if (
     action === "batal-hasil" &&
     recordId &&

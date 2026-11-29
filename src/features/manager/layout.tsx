@@ -3,11 +3,8 @@ import {
   ArrowRight,
   CalendarDays,
   ClipboardList,
-  LayoutDashboard,
   Monitor,
-  Recycle,
   Sprout,
-  Wheat,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -27,12 +24,13 @@ import { currentSection, dashboardUrl, loadManager, sections } from "./model";
 import type { Section } from "./model";
 import type { Person } from "../../types";
 
-const menu = [
-  { key: "ringkasan", icon: LayoutDashboard },
-  { key: "konteks", icon: Sprout },
-  { key: "panen", icon: Wheat },
-  { key: "residu", icon: Recycle },
-] as const;
+const menu = ["ringkasan", "konteks", "panen", "residu"] as const;
+
+type ManagerOutlet = { retrySession: () => void; person: Person };
+
+export function useManagerPerson() {
+  return useOutletContext<ManagerOutlet>().person;
+}
 
 function ManagerEntry({ onEnter }: { onEnter: () => void }) {
   const saving = useRef(false);
@@ -58,7 +56,7 @@ function ManagerEntry({ onEnter }: { onEnter: () => void }) {
   return (
     <main className="manager-entry">
       <span className="picker-icon">
-        <Monitor size={24} aria-hidden="true" />
+        <Monitor size={22} aria-hidden="true" />
       </span>
       <PageTitle
         title="Ruang kerja Pengelola"
@@ -104,62 +102,62 @@ export function ManagerShell() {
             <a className="skip-link" href="#konten-pengelola">
               Lewati ke konten
             </a>
-            <aside className="manager-sidebar">
+            <header className="manager-top">
               <Link
                 className="manager-brand brand"
                 to={dashboardUrl(params, "ringkasan")}
               >
                 <span className="brand-mark">
-                  <Sprout size={22} aria-hidden="true" />
+                  <Sprout size={20} aria-hidden="true" />
                 </span>
-                <span>
-                  Grainding <small>Ruang kerja Pengelola</small>
+                <span className="brand-title">
+                  Grainding <small>Pengelola</small>
                 </span>
               </Link>
               <nav className="manager-nav" aria-label="Navigasi Pengelola">
-                {menu.map(({ key, icon: Icon }) => (
+                {menu.map((key) => (
                   <Link
                     key={key}
                     to={dashboardUrl(params, key)}
                     aria-current={active === key ? "page" : undefined}
                   >
-                    <Icon size={19} aria-hidden="true" />
                     {sections[key]}
                   </Link>
                 ))}
               </nav>
-              <div className="manager-account">
-                <span className="manager-avatar" aria-hidden="true">
-                  {person.nama
-                    .split(" ")
-                    .map((word) => word[0])
-                    .slice(0, 2)
-                    .join("")}
-                </span>
-                <span>
-                  <strong>{person.nama}</strong>
-                  <small>Pengelola kelompok</small>
-                </span>
-              </div>
-            </aside>
-            <div className="manager-body">
-              <header className="manager-top">
-                <Link className="role-switch" to="/">
-                  <ArrowLeftRight size={17} aria-hidden="true" /> Pilih tampilan
-                </Link>
-                <span>
-                  <CalendarDays size={17} aria-hidden="true" />{" "}
+              <div className="manager-tools">
+                <span className="manager-date">
+                  <CalendarDays size={16} aria-hidden="true" />
                   {day(today(), true)}
                 </span>
-              </header>
-              <main
-                id="konten-pengelola"
-                tabIndex={-1}
-                className="manager-main"
-              >
-                <Outlet context={session.retry} />
-              </main>
-            </div>
+                <Link className="role-switch" to="/">
+                  <ArrowLeftRight size={16} aria-hidden="true" /> Pilih tampilan
+                </Link>
+                <div className="manager-account">
+                  <span className="manager-avatar" aria-hidden="true">
+                    {person.nama
+                      .split(" ")
+                      .map((word) => word[0])
+                      .slice(0, 2)
+                      .join("")}
+                  </span>
+                  <span>
+                    <strong>{person.nama}</strong>
+                    <small>Pengelola kelompok</small>
+                  </span>
+                </div>
+              </div>
+            </header>
+            <main id="konten-pengelola" tabIndex={-1} className="manager-main">
+              <Outlet
+                context={
+                  {
+                    retrySession: session.retry,
+                    person,
+                  } satisfies ManagerOutlet
+                }
+              />
+            </main>
           </div>
         ) : (
           <ManagerEntry onEnter={session.retry} />
@@ -187,7 +185,7 @@ export function ManagerResource<T>({
   resource: { data?: T; problem?: ApiProblem; retry: () => void };
   children: (data: T) => ReactNode;
 }) {
-  const retrySession = useOutletContext<() => void>();
+  const { retrySession } = useOutletContext<ManagerOutlet>();
   if (resource.problem?.status === 401)
     return (
       <>

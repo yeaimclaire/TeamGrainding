@@ -1,4 +1,4 @@
-import { ArrowUpRight, Monitor, Smartphone, Sprout } from "lucide-react";
+import { ArrowRight, Monitor, Smartphone, Sprout } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PageTitle } from "../components/ui";
 
@@ -27,21 +27,17 @@ export function WorkspacePicker() {
       <header className="picker-bar">
         <span className="brand">
           <span className="brand-mark">
-            <Sprout size={24} aria-hidden="true" />
+            <Sprout size={20} aria-hidden="true" />
           </span>{" "}
           Grainding
         </span>
       </header>
       <main className="picker-main">
         <div className="picker-intro">
-          <PageTitle title="Pilih ruang kerja" />
-          <img
-            className="picker-image"
-            src="/images/kebun-tomat.jpg"
-            width={1100}
-            height={733}
-            alt=""
-            fetchPriority="high"
+          <PageTitle
+            eyebrow={<span className="demo-pill">Sesi demonstrasi</span>}
+            title="Pilih ruang kerja"
+            description="Kedua ruang kerja memakai data contoh yang sama. Pilih sesuai peran Anda."
           />
         </div>
         <div className="picker-options">
@@ -52,17 +48,15 @@ export function WorkspacePicker() {
               className={`picker-card picker-card-${tone}`}
             >
               <span className="picker-icon">
-                <Icon size={25} aria-hidden="true" />
+                <Icon size={24} aria-hidden="true" />
               </span>
-              <div>
+              <div className="picker-text">
                 <h2>{label}</h2>
                 <p>{description}</p>
               </div>
-              <ArrowUpRight
-                size={22}
-                aria-hidden="true"
-                className="picker-arrow"
-              />
+              <span className="picker-go" aria-hidden="true">
+                <ArrowRight size={20} className="picker-arrow" />
+              </span>
             </Link>
           ))}
         </div>

@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpRight, RefreshCw } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, RefreshCw, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -7,7 +7,11 @@ import {
   PlanStatus,
   ResidueStatusIndicator,
   SectionTitle,
+  SegmentedControl,
   originLabels,
+  planLabels,
+  planTones,
+  residueTones,
   statusLabels,
 } from "../../components/ui";
 import { day, difference, quantity } from "../../format";
@@ -41,11 +45,13 @@ function tableContext(context?: Cultivation) {
 export function DashboardTable({
   title,
   columns,
+  numeric = [],
   children,
   controls,
 }: {
   title: string;
   columns: string[];
+  numeric?: string[];
   children: ReactNode;
   controls?: ReactNode;
 }) {
@@ -66,7 +72,11 @@ export function DashboardTable({
           <thead>
             <tr>
               {columns.map((column) => (
-                <th key={column} scope="col">
+                <th
+                  key={column}
+                  scope="col"
+                  className={numeric.includes(column) ? "num" : undefined}
+                >
                   {column}
                 </th>
               ))}
@@ -119,6 +129,7 @@ export function PlanTable({
         "Status",
         "Tindakan",
       ]}
+      numeric={["Target awal", "Target berlaku", "Hasil tercatat", "Selisih"]}
       controls={controls}
     >
       {plans.map((plan) => {
@@ -131,12 +142,14 @@ export function PlanTable({
           <tr key={plan.id_rencana}>
             <td>{tableContext(contextById.get(plan.id_tanam))}</td>
             <td>{day(plan.target_berlaku.tanggal)}</td>
-            <td>{quantity(plan.target_awal.jumlah, unit)}</td>
-            <td>{quantity(plan.target_berlaku.jumlah, unit)}</td>
-            <td>
+            <td className="num">{quantity(plan.target_awal.jumlah, unit)}</td>
+            <td className="num">
+              {quantity(plan.target_berlaku.jumlah, unit)}
+            </td>
+            <td className="num">
               <strong>{quantity(plan.total_realisasi, unit)}</strong>
             </td>
-            <td>
+            <td className={`num ${gap < 0 ? "gap-below" : "gap-even"}`}>
               {gap > 0 ? "+" : ""}
               {quantity(String(gap), unit)}
             </td>
@@ -187,6 +200,7 @@ export function ResidueTable({
         "Status",
         "Tindakan",
       ]}
+      numeric={["Perkiraan", "Ditangani"]}
       controls={controls}
     >
       {residues.map((item) => (
@@ -197,12 +211,14 @@ export function ResidueTable({
           </td>
           <td>{tableContext(contextById.get(item.id_tanam))}</td>
           <td>{day(item.tanggal_pencatatan)}</td>
-          <td>
+          <td className="num">
             {item.jumlah_perkiraan
               ? quantity(item.jumlah_perkiraan, item.satuan.kode)
               : "—"}
           </td>
-          <td>{quantity(item.total_ditangani, item.satuan.kode)}</td>
+          <td className="num">
+            {quantity(item.total_ditangani, item.satuan.kode)}
+          </td>
           <td>
             <ResidueStatusIndicator status={item.status} />
           </td>
@@ -246,19 +262,20 @@ function ContextTable({
         "Residu belum selesai",
         "Tindakan",
       ]}
+      numeric={["Rencana panen", "Residu belum selesai"]}
       controls={controls}
     >
       {contexts.map((item) => (
         <tr key={item.id_tanam}>
           <td>{tableContext(item)}</td>
           <td>{day(item.tanggal_tanam)}</td>
-          <td>
+          <td className="num">
             {
               data.rencana.filter((plan) => plan.id_tanam === item.id_tanam)
                 .length
             }
           </td>
-          <td>
+          <td className="num">
             {
               data.residu.filter(
                 (residue) =>
@@ -398,11 +415,34 @@ function DashboardContent({
   const residueRows = filtered.residu.filter(
     (item) => !status || status === item.status,
   );
+  // Search and plan status narrow the Panen table on the client only.
+  const search = params.get("cari") ?? "";
+  const rawPlanStatus = params.get("status_rencana") ?? "";
+  const planStatus = Object.hasOwn(planLabels, rawPlanStatus)
+    ? rawPlanStatus
+    : "";
+  const needle = search.trim().toLocaleLowerCase("id");
+  const contextById = new Map(
+    filtered.konteks.map((item) => [item.id_tanam, item]),
+  );
+  const planRows =
+    section === "panen"
+      ? filtered.rencana.filter((plan) => {
+          if (planStatus && plan.status !== planStatus) return false;
+          if (!needle) return true;
+          const context = contextById.get(plan.id_tanam);
+          return [
+            context?.komoditas,
+            context?.lahan,
+            context?.petani.nama,
+          ].some((value) => value?.toLocaleLowerCase("id").includes(needle));
+        })
+      : filtered.rencana;
   const pageSize = 10;
   const rowCount = {
     ringkasan: filtered.rencana.length,
     konteks: filtered.konteks.length,
-    panen: filtered.rencana.length,
+    panen: planRows.length,
     residu: residueRows.length,
   }[section];
   const pages = Math.max(1, Math.ceil(rowCount / pageSize));
@@ -413,12 +453,12 @@ function DashboardContent({
   const start = (page - 1) * pageSize;
   const end = start + pageSize;
 
-  function apply(key: string, value: string) {
+  function apply(key: string, value: string, replace = false) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
     if (key !== "halaman") next.delete("halaman");
-    setParams(next);
+    setParams(next, { replace });
   }
 
   const pagination = pages > 1 && (
@@ -447,11 +487,12 @@ function DashboardContent({
   const canExport =
     section === "residu"
       ? residueRows.length > 0
-      : section !== "konteks" && filtered.rencana.length > 0;
+      : section !== "konteks" && planRows.length > 0;
 
   return (
     <>
       <PageTitle
+        eyebrow="Ruang kerja Pengelola"
         title={title}
         description={description}
         actions={
@@ -468,7 +509,11 @@ function DashboardContent({
                 type="button"
                 className="button button-primary"
                 onClick={() =>
-                  download(section, { ...filtered, residu: residueRows })
+                  download(section, {
+                    ...filtered,
+                    rencana: planRows,
+                    residu: residueRows,
+                  })
                 }
               >
                 <ArrowDownToLine size={18} aria-hidden="true" />
@@ -515,22 +560,50 @@ function DashboardContent({
             ))}
           </select>
         </div>
-        {section === "residu" && (
-          <div>
-            <label htmlFor="manager-status">Status penanganan</label>
-            <select
-              id="manager-status"
-              value={status}
-              onChange={(event) => apply("status", event.target.value)}
-            >
-              <option value="">Semua status</option>
-              {Object.entries(statusLabels).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
+        {section === "panen" && (
+          <div className="manager-search">
+            <label htmlFor="manager-search">Cari rencana</label>
+            <span className="search-input">
+              <Search size={17} aria-hidden="true" />
+              <input
+                id="manager-search"
+                type="search"
+                value={search}
+                placeholder="Petani atau lahan"
+                onChange={(event) => apply("cari", event.target.value, true)}
+              />
+            </span>
           </div>
+        )}
+        {section === "panen" && (
+          <SegmentedControl
+            label="Status rencana"
+            value={planStatus}
+            onChange={(value) => apply("status_rencana", value)}
+            options={[
+              { value: "", label: "Semua" },
+              ...Object.entries(planLabels).map(([value, label]) => ({
+                value,
+                label,
+                tone: planTones[value as keyof typeof planTones],
+              })),
+            ]}
+          />
+        )}
+        {section === "residu" && (
+          <SegmentedControl
+            label="Status penanganan"
+            value={status}
+            onChange={(value) => apply("status", value)}
+            options={[
+              { value: "", label: "Semua" },
+              ...Object.entries(statusLabels).map(([value, label]) => ({
+                value,
+                label,
+                tone: residueTones[value as keyof typeof residueTones],
+              })),
+            ]}
+          />
         )}
       </div>
       {section === "ringkasan" && (
@@ -602,7 +675,7 @@ function DashboardContent({
       )}
       {section === "panen" && (
         <PlanTable
-          plans={filtered.rencana.slice(start, end)}
+          plans={planRows.slice(start, end)}
           contexts={filtered.konteks}
           params={params}
           controls={pagination}

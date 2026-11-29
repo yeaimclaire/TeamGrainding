@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "format:check": "prettier --check 'src/**/*.{ts,tsx,css}' 'tests/*.ts' '*.ts'",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "screenshots:report": "playwright test --config scripts/screenshots/playwright.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",

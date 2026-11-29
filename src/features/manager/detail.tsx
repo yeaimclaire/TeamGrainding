@@ -1,8 +1,10 @@
-import { Flag, Leaf, Recycle, Scale } from "lucide-react";
+import { ClipboardCheck, Flag, Leaf, Recycle, Scale } from "lucide-react";
 import { useCallback } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api";
+import { ToastRegion } from "../../components/layout";
 import {
+  ActionLink,
   Figure,
   Metric,
   PageTitle,
@@ -16,10 +18,11 @@ import { ObservationSummary } from "../../components/observation";
 import { day, routeId } from "../../format";
 import { useResource } from "../../state";
 import { HarvestHistoryTimeline } from "../harvest";
+import { isPlanReview, PlanReview } from "../planReview";
 import { TreatmentRows } from "../residue";
 import { PlanTable, ResidueTable } from "./dashboard";
-import { dashboardUrl } from "./model";
-import { ManagerResource } from "./layout";
+import { dashboardUrl, recordUrl } from "./model";
+import { ManagerResource, useManagerPerson } from "./layout";
 import type { CultivationDetails, PlanDetails, ResidueDetails } from "./model";
 
 function headingBack(params: URLSearchParams) {
@@ -29,20 +32,39 @@ function headingBack(params: URLSearchParams) {
 export function ManagerPlan() {
   const id = routeId(useParams().id);
   const [params] = useSearchParams();
+  const action = params.get("aksi");
+  const review = isPlanReview(action);
+  const filters = new URLSearchParams(params);
+  filters.delete("aksi");
+  const endpoint = `/pengelola/panen/${id}`;
+  const planTo = (next?: string) => {
+    const query = new URLSearchParams(filters);
+    if (next) query.set("aksi", next);
+    return recordUrl("panen", id ?? 0, query);
+  };
   const load = useCallback(
-    (signal: AbortSignal) =>
-      api<PlanDetails>(`/pengelola/panen/${id}`, { signal }),
-    [id],
+    (signal: AbortSignal) => api<PlanDetails>(endpoint, { signal }),
+    [endpoint],
   );
   const resource = useResource(`manager-plan-${id}`, load);
+  const person = useManagerPerson();
   return (
     <ManagerResource resource={resource}>
-      {({ konteks, rencana, linimasa }) => (
+      {({ konteks, rencana, linimasa, izin_tinjauan }) => (
         <>
           <PageTitle
-            title={`Panen ${day(rencana.target_berlaku.tanggal)}`}
+            eyebrow={`Petani: ${konteks.petani.nama}`}
+            title={
+              review
+                ? "Tinjau rencana panen"
+                : `Panen ${day(rencana.target_berlaku.tanggal)}`
+            }
             description={`${konteks.komoditas} · ${konteks.lahan} · ${konteks.petani.nama}`}
-            back={headingBack(params)}
+            back={
+              review
+                ? { to: planTo(), label: "Detail panen" }
+                : headingBack(filters)
+            }
             actions={<PlanStatus status={rencana.status} />}
           />
           <div className="manager-metrics manager-metrics-three">
@@ -60,7 +82,7 @@ export function ManagerPlan() {
               />
               <p>{day(rencana.target_berlaku.tanggal)}</p>
             </Metric>
-            <Metric icon={Scale} label="Hasil tercatat">
+            <Metric icon={Scale} label="Hasil tercatat" variant="actual">
               <Figure
                 value={rencana.total_realisasi}
                 unit={rencana.satuan.kode}
@@ -68,10 +90,38 @@ export function ManagerPlan() {
               <p>{rencana.jumlah_realisasi} catatan panen</p>
             </Metric>
           </div>
-          <section className="surface content-panel manager-detail-panel">
-            <SectionTitle title="Riwayat rencana dan panen" />
+          {!!izin_tinjauan.length &&
+            (review ? (
+              <PlanReview
+                plan={rencana}
+                loadPlan={async () =>
+                  (await api<PlanDetails>(endpoint)).rencana
+                }
+                plantedOn={konteks.tanggal_tanam}
+                description={`${konteks.komoditas} · ${konteks.lahan}`}
+                represented={konteks.petani.nama}
+                recorder={person.nama}
+                allowed={izin_tinjauan}
+                action={action}
+                actionTo={planTo}
+                endpoint={endpoint}
+              />
+            ) : (
+              <div className="block">
+                <ActionLink
+                  to={planTo("tinjau")}
+                  secondary
+                  icon={ClipboardCheck}
+                >
+                  Tinjau Rencana
+                </ActionLink>
+              </div>
+            ))}
+          <section className="surface content-panel manager-detail-panel block">
+            <SectionTitle title="Riwayat Perubahan" />
             <HarvestHistoryTimeline plan={rencana} events={linimasa} readOnly />
           </section>
+          <ToastRegion />
         </>
       )}
     </ManagerResource>
@@ -99,19 +149,20 @@ export function ManagerResidue() {
         return (
           <>
             <PageTitle
+              eyebrow={`Petani: ${konteks.petani.nama}`}
               title={residu.jenis_bahan}
               description={`${konteks.komoditas} · ${konteks.lahan} · ${konteks.petani.nama}`}
               back={headingBack(params)}
               actions={<ResidueStatusIndicator status={residu.status} />}
             />
             <div className="manager-metrics manager-metrics-three">
-              <Metric icon={Leaf} label="Perkiraan awal" variant="target">
+              <Metric icon={Leaf} label="Perkiraan awal" variant="estimate">
                 <Figure
                   value={residu.jumlah_perkiraan}
                   unit={residu.satuan.kode}
                 />
               </Metric>
-              <Metric icon={Scale} label="Sudah ditangani">
+              <Metric icon={Scale} label="Sudah ditangani" variant="actual">
                 <Figure
                   value={residu.total_ditangani}
                   unit={residu.satuan.kode}
@@ -177,6 +228,7 @@ export function ManagerContext() {
       {({ konteks, rencana, residu, pengamatan }) => (
         <>
           <PageTitle
+            eyebrow={`Petani: ${konteks.petani.nama}`}
             title={`${konteks.komoditas} · ${konteks.lahan}`}
             description={`${konteks.petani.nama} · Ditanam ${day(konteks.tanggal_tanam, true)}`}
             back={headingBack(params)}

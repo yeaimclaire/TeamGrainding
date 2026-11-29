@@ -27,7 +27,7 @@ export function OverviewVisuals({
   params: URLSearchParams;
 }) {
   const context = data.konteks[0];
-  const showImage = context?.komoditas.toLowerCase() === "tomat";
+  const farmers = new Set(data.konteks.map((item) => item.petani.id)).size;
   return (
     <div
       className={
@@ -40,11 +40,13 @@ export function OverviewVisuals({
       >
         <Metric icon={Sprout} label="Konteks tanam">
           <span className="figure">{data.konteks.length}</span>
+          <span className="kpi-pill">{farmers} petani</span>
         </Metric>
         <Metric icon={ClipboardList} label="Rencana aktif">
           <span className="figure">
             {data.rencana.filter((plan) => plan.status === "aktif").length}
           </span>
+          <span className="kpi-pill">dari {data.rencana.length} rencana</span>
         </Metric>
         <Metric icon={Wheat} label="Catatan hasil panen">
           <span className="figure">
@@ -53,27 +55,24 @@ export function OverviewVisuals({
               0,
             )}
           </span>
+          <span className="kpi-pill">
+            dari {data.rencana.filter((plan) => plan.jumlah_realisasi).length}{" "}
+            rencana
+          </span>
         </Metric>
         <Metric icon={Recycle} label="Residu belum selesai">
           <span className="figure">
             {data.residu.filter((item) => item.status !== "selesai").length}
           </span>
+          <span className="kpi-pill">dari {data.residu.length} catatan</span>
         </Metric>
       </section>
       {context && (
-        <section
-          className={`manager-field${showImage ? " manager-field-photo" : ""}`}
-          aria-label="Sorotan konteks tanam"
-        >
-          {showImage && (
-            <img
-              src="/images/kebun-tomat.jpg"
-              alt=""
-              width={1100}
-              height={733}
-            />
-          )}
+        <section className="manager-field" aria-label="Sorotan konteks tanam">
           <div className="manager-field-content">
+            <span className="manager-field-label">
+              <Sprout size={16} aria-hidden="true" /> Konteks tanam
+            </span>
             <div className="manager-field-heading">
               <div>
                 <h2>{context.komoditas}</h2>
@@ -127,7 +126,17 @@ export function OverviewCharts({
   return (
     <div className="manager-chart-grid">
       <section className="surface manager-chart">
-        <h2>Target dan hasil panen</h2>
+        <div className="manager-chart-head">
+          <h2>Target dan hasil panen</h2>
+          <ul className="chart-key" aria-label="Keterangan grafik">
+            <li>
+              <span className="key-actual" aria-hidden="true" /> Hasil tercatat
+            </li>
+            <li>
+              <span className="key-target" aria-hidden="true" /> Target berlaku
+            </li>
+          </ul>
+        </div>
         {plans.length ? (
           <ul className="manager-comparison">
             {plans.map((plan) => {

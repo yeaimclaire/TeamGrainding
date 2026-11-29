@@ -118,7 +118,7 @@ type PlanEventDetail =
       jenis: "realisasi_batal" | "ditutup" | "dibatalkan" | "dibuka_kembali";
       data: { alasan: string };
     };
-export type PlanEvent = When & PlanEventDetail;
+export type PlanEvent = When & PlanEventDetail & { atas_nama?: Person };
 export type ResidueDetail = Residue & {
   penanganan: Treatment[];
   realisasi?: Harvest;

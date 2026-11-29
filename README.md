@@ -24,9 +24,11 @@ Buka [pilihan ruang kerja](http://127.0.0.1:5173) untuk memilih salah satu tampi
 | Tampilan | Cara membuka | Isi |
 |---|---|---|
 | Petani (web mobile) | [`/petani`](http://127.0.0.1:5173/petani) | Masuk otomatis sebagai Pak Sinta. Navigasi bawah dan tata letak satu kolom tetap terlihat saat dibuka di laptop. |
-| Pengelola (web desktop) | [`/pengelola`](http://127.0.0.1:5173/pengelola), lalu **Masuk sebagai Pengelola** | Bu Rahma dapat memantau konteks tanam, membandingkan target dan hasil panen, menelusuri riwayat residu, serta mengunduh CSV. |
+| Pengelola (web desktop) | [`/pengelola`](http://127.0.0.1:5173/pengelola), lalu **Masuk sebagai Pengelola** | Bu Rahma dapat memantau kelompok, meninjau rencana atas nama petani, menelusuri riwayat residu, dan mengunduh CSV. |
 
 Pilih **Pilih tampilan** di header untuk kembali ke halaman pemilihan. Sesi Pengelola berlaku untuk rute Pengelola. Saat membuka Petani, akun Pak Sinta tetap dipakai. Gunakan **Muat ulang data** di dashboard setelah mencatat kegiatan dari tab Petani.
+
+Buka detail panen, lalu pilih **Tinjau Rencana**. Petani dapat menyimpan keputusan **Pertahankan Rencana** atau **Ubah Rencana** tanpa persetujuan Pengelola. Pengelola dapat melakukan keduanya atas nama petani yang berhak diakses dalam kelompoknya. **Riwayat Perubahan** menampilkan keputusan, pencatat, dan petani yang diwakili.
 
 Kontrak API tersedia di [Swagger UI](http://127.0.0.1:8000/docs). Penyimpanan default adalah `backend/grainding-demo.sqlite3`. Saat backend pertama kali menjalankan skenario lengkap, basis data lokal ditambah dengan 6 konteks tanam, 14 rencana, 24 pencatatan hasil panen, dan 12 catatan residu secara keseluruhan. Data ini merupakan fixture lokal untuk pengujian alur. Data lama tetap tersimpan ketika catatan tambahan dipasang.
 

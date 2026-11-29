@@ -15,12 +15,14 @@ PREFIX = "/api/v1"
 
 
 def open_app(tmp_path, **options):
-    return create_app(
+    app = create_app(
         getenv("GRAINDING_TEST_POSTGRES_URL", f"sqlite:///{tmp_path / 'demo.sqlite3'}"),
         schema=f"grainding_demo_test_{uuid4().hex[:12]}",
         demo=False,
         **options,
     )
+    app.dependency_overrides[current_actor] = lambda: Actor(1, "Pak Sinta", "petani", 1)
+    return app
 
 
 @pytest.fixture
@@ -106,8 +108,12 @@ def test_harvest_review_revision_observation_and_staged_totals(client):
         f"/rencana-panen/{key}/tinjauan",
         {"keputusan": "pertahankan", "versi": 1},
     )
+    assert decision["decision"] == "maintain"
     assert decision["id_revisi"] is None
-    assert decision["rencana"]["target_berlaku"]["jumlah"] == "100.00"
+    assert decision["rencana"]["target_berlaku"] == plan["target_berlaku"]
+    assert decision["oleh"]["id"] == 1
+    assert decision["atas_nama"] is None
+    assert decision["waktu"].endswith("+00:00")
 
     revision = {
         "tanggal_target_baru": as_date(5),
@@ -136,10 +142,15 @@ def test_harvest_review_revision_observation_and_staged_totals(client):
     same = post(
         client,
         f"/rencana-panen/{key}/tinjauan",
-        {"keputusan": "revisi", "versi": 2, "revisi": revision},
-        409,
+        {
+            "keputusan": "revise",
+            "versi": 2,
+            "revisi": {"tanggal_target_baru": as_date(5), "jumlah_target_baru": "90"},
+        },
     )
-    assert same["error"]["code"] == "NO_CHANGE"
+    assert same["decision"] == "maintain"
+    assert same["id_revisi"] is None
+    assert same["rencana"]["versi"] == 2
 
     first = post(
         client,
@@ -159,7 +170,15 @@ def test_harvest_review_revision_observation_and_staged_totals(client):
 
     timeline = get(client, f"/rencana-panen/{key}/linimasa")["items"]
     assert sorted(item["jenis"] for item in timeline) == sorted(
-        ["dibuat", "tinjauan", "tinjauan", "revisi", "realisasi", "realisasi"]
+        [
+            "dibuat",
+            "tinjauan",
+            "tinjauan",
+            "tinjauan",
+            "revisi",
+            "realisasi",
+            "realisasi",
+        ]
     )
     change = next(item for item in timeline if item["jenis"] == "revisi")
     assert change["data"]["jumlah_lama"] == "100.00"
@@ -176,6 +195,60 @@ def test_harvest_review_revision_observation_and_staged_totals(client):
         get(client, f"/rencana-panen/{key}/linimasa")["items"][0]["jenis"]
         == "realisasi_batal"
     )
+
+
+def test_review_revises_individual_fields_and_keeps_immutable_history(client):
+    initial = add_plan(client)
+    path = f"/rencana-panen/{initial['id_rencana']}"
+    reason = "Jadwal pengangkutan hasil berubah"
+    previous = initial
+    revisions = []
+    for changes, expected in (
+        ({"jumlah_target_baru": "90"}, {"tanggal": as_date(5), "jumlah": "90.00"}),
+        (
+            {"tanggal_target_baru": as_date(7)},
+            {"tanggal": as_date(7), "jumlah": "90.00"},
+        ),
+        (
+            {"tanggal_target_baru": as_date(8), "jumlah_target_baru": "112.25"},
+            {"tanggal": as_date(8), "jumlah": "112.25"},
+        ),
+    ):
+        body = {
+            "keputusan": "revise",
+            "versi": previous["versi"],
+            "revisi": changes,
+        }
+        error = post(client, path + "/tinjauan", body, 422)
+        assert error["error"]["fields"][0]["field"] == "revisi.alasan"
+        request_key = str(uuid4())
+        body["revisi"] = {**changes, "alasan": reason}
+        result = post(client, path + "/tinjauan", body, key=request_key)
+        assert result == post(client, path + "/tinjauan", body, key=request_key)
+        assert result["decision"] == "revise"
+        assert result["oleh"]["id"] == 1
+        assert result["rencana"]["status"] == "aktif"
+        assert result["rencana"]["target_awal"] == initial["target_awal"]
+        assert result["rencana"]["target_berlaku"] == expected
+        revisions.append(
+            {
+                "tanggal_lama": previous["target_berlaku"]["tanggal"],
+                "tanggal_baru": expected["tanggal"],
+                "jumlah_lama": previous["target_berlaku"]["jumlah"],
+                "jumlah_baru": expected["jumlah"],
+                "alasan": reason,
+            }
+        )
+        previous = result["rencana"]
+
+    assert get(client, path) == previous
+    timeline = get(client, path + "/linimasa")["items"]
+    assert [row["data"] for row in timeline if row["jenis"] == "revisi"] == revisions[
+        ::-1
+    ]
+    assert [
+        row["data"]["decision"] for row in timeline if row["jenis"] == "tinjauan"
+    ] == ["revise"] * 3
 
 
 def test_residue_origin_links_and_treatment_status(client):
@@ -323,7 +396,10 @@ def test_date_and_unit_validation(client):
 
 
 def test_analytics_error_does_not_block_writes(tmp_path):
+    calls = []
+
     def failure(*_):
+        calls.append(1)
         raise TimeoutError()
 
     with TestClient(open_app(tmp_path, analytics_provider=failure)) as client:
@@ -332,17 +408,109 @@ def test_analytics_error_does_not_block_writes(tmp_path):
             get(client, f"/rencana-panen/{key}/analitik", 503)["error"]["code"]
             == "ANALYTICS_UNAVAILABLE"
         )
-        post(
+        maintained = post(
             client,
             f"/rencana-panen/{key}/tinjauan",
             {"keputusan": "pertahankan", "versi": 1, "status_analitik": "error"},
         )
+        revised = post(
+            client,
+            f"/rencana-panen/{key}/tinjauan",
+            {
+                "keputusan": "revise",
+                "versi": 1,
+                "status_analitik": "error",
+                "revisi": {
+                    "jumlah_target_baru": "92",
+                    "alasan": "Hasil pemeriksaan lahan",
+                },
+            },
+        )
+        assert maintained["decision"] == "maintain"
+        assert revised["decision"] == "revise"
+        assert revised["rencana"]["status"] == "aktif"
+        assert revised["rencana"]["target_berlaku"]["jumlah"] == "92.00"
+        assert len(calls) == 1
         post(
             client,
             f"/rencana-panen/{key}/realisasi",
             {"tanggal_panen": as_date(), "jumlah_aktual": "2"},
         )
         assert get(client, f"/rencana-panen/{key}")["total_realisasi"] == "2.00"
+
+
+def test_available_analytics_is_advisory_and_references_are_scoped(tmp_path):
+    calls = []
+
+    def provider(plan_id, revision_id):
+        calls.append((plan_id, revision_id))
+        return {
+            "rencana_id": plan_id,
+            "revisi_id": revision_id,
+            "perkiraan": {
+                "id_perkiraan": 71,
+                "status": "available",
+                "estimasi": "42",
+                "metode": "model",
+                "versi": "test-1",
+                "dihitung_at": f"{today().isoformat()}T08:00:00+07:00",
+                "satuan": {"id": 1, "kode": "kg"},
+            },
+            "risiko": {"status": "available", "level": "tinggi"},
+        }
+
+    with TestClient(open_app(tmp_path, analytics_provider=provider)) as client:
+        original = add_plan(client)
+        path = f"/rencana-panen/{original['id_rencana']}"
+        other = add_plan(client)
+        estimate = get(client, path + "/analitik")
+        assert get(client, path) == original
+        assert [row["jenis"] for row in get(client, path + "/linimasa")["items"]] == [
+            "dibuat"
+        ]
+        body = {
+            "keputusan": "maintain",
+            "versi": 1,
+            "id_perkiraan": estimate["perkiraan"]["id_perkiraan"],
+            "referensi_tinjauan": estimate["referensi_tinjauan"],
+            "status_analitik": "available",
+        }
+        for target, request in (
+            (f"/rencana-panen/{other['id_rencana']}", body),
+            (path, {**body, "id_perkiraan": 72}),
+            (path, {**body, "referensi_tinjauan": "forged"}),
+        ):
+            assert post(client, target + "/tinjauan", request)["id_perkiraan"] is None
+
+        revised = post(
+            client,
+            path + "/tinjauan",
+            {
+                **body,
+                "keputusan": "revise",
+                "revisi": {
+                    "jumlah_target_baru": "93",
+                    "alasan": "Hasil pemeriksaan lapangan",
+                },
+            },
+        )
+        assert revised["id_perkiraan"] == 71
+        assert revised["rencana"]["target_berlaku"]["jumlah"] == "93.00"
+        assert revised["rencana"]["total_realisasi"] == "0.00"
+        assert (
+            post(client, path + "/tinjauan", {**body, "versi": 2})["id_perkiraan"]
+            is None
+        )
+        latest = get(client, path + "/linimasa")["items"]
+        assert (
+            next(
+                row
+                for row in latest
+                if row["id"] == f"tinjauan-{revised['id_tinjauan']}"
+            )["data"]["id_perkiraan"]
+            == 71
+        )
+        assert calls == [(original["id_rencana"], None)]
 
 
 def test_object_scope_across_endpoints_and_role_permissions(client, monkeypatch):
@@ -425,6 +593,16 @@ def test_object_scope_across_endpoints_and_role_permissions(client, monkeypatch)
     ]:
         get(client, path, 404)
     assert not get(client, "/residu")["items"]
+    for decision, revision in (
+        ("maintain", None),
+        ("revise", {"jumlah_target_baru": "31", "alasan": "Perubahan target panen"}),
+    ):
+        post(
+            client,
+            f"/rencana-panen/{plan}/tinjauan",
+            {"keputusan": decision, "versi": 1, "revisi": revision},
+            404,
+        )
     for path in (
         f"/realisasi-panen/{real}/batal",
         f"/penanganan-residu/{treatment}/batal",

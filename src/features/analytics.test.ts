@@ -118,6 +118,26 @@ describe("analytics adapter", () => {
     expect(result.estimate?.range).toBeUndefined();
     expect(result.risk).toBeUndefined();
   });
+
+  it("retains a forecast reference only for a valid, current estimate", () => {
+    const proof = "a".repeat(64);
+    const linked = {
+      ...available,
+      referensi_tinjauan: proof,
+      perkiraan: { ...available.perkiraan, id_perkiraan: 12 },
+    };
+    expect(normalizeAnalytics(linked, plan).reference).toEqual({
+      id: 12,
+      proof,
+    });
+    expect(
+      normalizeAnalytics({ ...linked, revisi_id: 3 }, plan).reference,
+    ).toBeUndefined();
+    expect(
+      normalizeAnalytics({ ...linked, referensi_tinjauan: "invalid" }, plan)
+        .reference,
+    ).toBeUndefined();
+  });
 });
 
 describe("quantity input", () => {

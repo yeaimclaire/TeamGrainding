@@ -81,6 +81,13 @@ async function targetSizes(container: Page | Locator) {
   expect(undersized).toEqual([]);
 }
 
+async function chooseStatus(page: Page, label: string) {
+  await page
+    .getByRole("group", { name: "Status penanganan" })
+    .getByRole("button", { name: label, exact: true })
+    .click();
+}
+
 for (const width of viewportWidths) {
   test(`responsive routes and forms at ${width}px`, async ({ page }) => {
     await page.setViewportSize({
@@ -128,7 +135,7 @@ for (const width of viewportWidths) {
     for (const [path, title] of [
       ["/petani/panen?aksi=baru", "Buat rencana panen"],
       ["/petani/konteks/1?aksi=pengamatan", "Catat kondisi tanaman"],
-      ["/petani/panen/1?aksi=revisi", "Ubah rencana panen"],
+      ["/petani/panen/1?aksi=revisi", "Ubah Rencana"],
       ["/petani/panen/1?aksi=hasil", "Catat hasil panen"],
       ["/petani/residu?aksi=baru", "Catat residu"],
       ["/petani/residu/1?aksi=rencana", "Rencanakan penanganan"],
@@ -299,18 +306,18 @@ test("harvest planning, review, observations, and two recorded harvests", async 
   await expect(
     page.getByRole("heading", { name: "Hasil tercatat" }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Tinjau rencana" }).click();
-  await page.getByRole("link", { name: "Pertahankan rencana" }).click();
-  await dialog.getByRole("button", { name: "Pertahankan rencana" }).click();
+  await page.getByRole("link", { name: "Tinjau Rencana" }).click();
+  await page.getByRole("link", { name: "Pertahankan Rencana" }).click();
+  await dialog.getByRole("button", { name: "Pertahankan Rencana" }).click();
   await expect(
     page.getByRole("heading", { name: "Rencana dipertahankan" }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Ubah rencana" }).click();
+  await page.getByRole("link", { name: "Ubah Rencana" }).click();
   await dialog.getByLabel("Jumlah target").fill("90");
   await dialog
-    .getByLabel("Alasan perubahan")
+    .getByLabel("Alasan Perubahan")
     .fill("Sebagian tanaman terganggu");
-  await dialog.getByRole("button", { name: "Simpan perubahan" }).click();
+  await dialog.getByRole("button", { name: "Simpan Perubahan" }).click();
   await expect(page.getByText("100 kg → 90 kg")).toBeVisible();
   await page.goto(planUrl);
   for (const quantity of ["50", "37"]) {
@@ -386,7 +393,7 @@ test("residue recording, harvest linkage, and two treatment stages", async ({
       .getByRole("listitem"),
   ).toHaveCount(2);
   await open(page, "/petani/residu", "Residu");
-  await page.getByLabel("Status penanganan").selectOption("selesai");
+  await chooseStatus(page, "Selesai");
   await expect(page).toHaveURL(/status=selesai/);
   await expect(
     page.getByRole("link", { name: /Daun sisa uji alur/ }),
@@ -407,23 +414,25 @@ test("residue recording, harvest linkage, and two treatment stages", async ({
   ).toHaveAttribute("href", "/petani/panen/1");
 });
 
-test("harvest decisions work offline after reconnecting without an estimate request", async ({
+test("harvest decisions work after reconnecting when no estimate is available", async ({
   page,
   context,
 }) => {
-  const requests: string[] = [];
-  page.on("request", (request) => requests.push(request.url()));
+  const estimate = page.waitForResponse("**/rencana-panen/1/analitik");
   await open(page, "/petani/panen/1?aksi=tinjau", "Tinjau rencana panen");
+  expect((await (await estimate).json()).perkiraan.status).toBe(
+    "insufficient_data",
+  );
   await expect(
     page.getByRole("heading", { name: "Hasil tercatat" }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Pertahankan rencana" }).click();
+  await page.getByRole("link", { name: "Pertahankan Rencana" }).click();
   const dialog = page.getByRole("dialog");
   await dialog
     .getByLabel("Catatan")
     .fill("Target dipertahankan setelah peninjauan hasil panen.");
   await context.setOffline(true);
-  await dialog.getByRole("button", { name: "Pertahankan rencana" }).click();
+  await dialog.getByRole("button", { name: "Pertahankan Rencana" }).click();
   await expect(dialog.getByRole("alert")).toContainText(
     "Sambungkan kembali ke jaringan",
   );
@@ -431,11 +440,10 @@ test("harvest decisions work offline after reconnecting without an estimate requ
     "Target dipertahankan setelah peninjauan hasil panen.",
   );
   await context.setOffline(false);
-  await dialog.getByRole("button", { name: "Pertahankan rencana" }).click();
+  await dialog.getByRole("button", { name: "Pertahankan Rencana" }).click();
   await expect(
     page.getByText("Target dipertahankan setelah peninjauan hasil panen."),
   ).toBeVisible();
-  expect(requests.filter((url) => url.includes("/analitik"))).toHaveLength(0);
 });
 
 test("replays a committed save when the first response is lost", async ({
@@ -504,7 +512,7 @@ test("list shows loading, error, retry, and empty result", async ({ page }) => {
   await expect(
     page.getByRole("heading", { level: 1, name: "Residu" }),
   ).toBeVisible();
-  await page.getByLabel("Status penanganan").selectOption("direncanakan");
+  await chooseStatus(page, "Direncanakan");
   await expect(
     page.getByText("Tidak ada residu dengan status ini"),
   ).toBeVisible();
@@ -516,10 +524,11 @@ test("reloads a stale plan while preserving the revision draft", async ({
   const path = "/rencana-panen/1";
   const current = await (await page.request.get("/api/v1" + path)).json();
   await page.goto("/petani/panen/1?aksi=revisi");
-  const dialog = page.getByRole("dialog", { name: "Ubah rencana panen" });
+  const dialog = page.getByRole("dialog", { name: "Ubah Rencana" });
   await dialog.getByLabel("Jumlah target").fill("88");
   const reason = "Menyesuaikan kurun panen di lahan";
-  await dialog.getByLabel("Alasan perubahan").fill(reason);
+  const concurrentDate = today();
+  await dialog.getByLabel("Alasan Perubahan").fill(reason);
 
   const concurrent = await page.request.post("/api/v1" + path + "/tinjauan", {
     headers: { "Idempotency-Key": crypto.randomUUID() },
@@ -527,23 +536,238 @@ test("reloads a stale plan while preserving the revision draft", async ({
       keputusan: "revisi",
       versi: current.versi,
       revisi: {
-        tanggal_target_baru: current.target_berlaku.tanggal,
+        tanggal_target_baru: concurrentDate,
         jumlah_target_baru: "91",
         alasan: "Perubahan dari pencatatan lain",
       },
     },
   });
   expect(concurrent.status()).toBe(201);
-  await dialog.getByRole("button", { name: "Simpan perubahan" }).click();
+  await dialog.getByRole("button", { name: "Simpan Perubahan" }).click();
   await expect(dialog.getByRole("alert")).toContainText(
     "Rencana sudah diubah.",
   );
   await dialog.getByRole("button", { name: "Muat data terbaru" }).click();
   await expect(dialog.getByText(/Target berlaku 91 kg/)).toBeVisible();
   await expect(dialog.getByLabel("Jumlah target")).toHaveValue("88");
-  await expect(dialog.getByLabel("Alasan perubahan")).toHaveValue(reason);
-  await dialog.getByRole("button", { name: "Simpan perubahan" }).click();
+  await expect(dialog.getByLabel("Tanggal target")).toHaveValue(concurrentDate);
+  await expect(dialog.getByLabel("Alasan Perubahan")).toHaveValue(reason);
+  await dialog.getByRole("button", { name: "Simpan Perubahan" }).click();
   await expect(page.getByText("91 kg → 88 kg")).toBeVisible();
+});
+
+async function reviewPlanFixture(page: Page) {
+  const response = await page.request.post(
+    "/api/v1/konteks-tanam/1/rencana-panen",
+    {
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      data: { tanggal_target: today(), jumlah_target: "65", id_satuan: 1 },
+    },
+  );
+  expect(response.status()).toBe(201);
+  return (await response.json()).id_rencana as number;
+}
+
+for (const width of [360, 390, 428]) {
+  test(`farmer maintains and revises a plan on mobile at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 360 ? 640 : 844 });
+    const id = await reviewPlanFixture(page);
+    const endpoint = `/api/v1/rencana-panen/${id}`;
+    if (width === 390) {
+      await page.route(`**${endpoint}/analitik`, (route) =>
+        route.fulfill({ status: 503 }),
+      );
+    }
+    const pendingAnalytics = page.waitForResponse(`**${endpoint}/analitik`);
+    await open(page, `/petani/panen/${id}`, /^Panen /);
+    await page.getByRole("link", { name: "Tinjau Rencana" }).click();
+    expect((await pendingAnalytics).status()).toBe(width === 390 ? 503 : 200);
+    const maintain = page.getByRole("link", { name: "Pertahankan Rencana" });
+    const revise = page.getByRole("link", { name: "Ubah Rencana" });
+    await expect(maintain).toBeVisible();
+    await expect(revise).toBeVisible();
+    await maintain.click();
+    const dialog = page.getByRole("dialog");
+    await targetSizes(dialog);
+    await dialog.getByRole("button", { name: "Pertahankan Rencana" }).click();
+    const maintained = page.getByRole("status").filter({
+      hasText: "Keputusan untuk mempertahankan rencana tersimpan.",
+    });
+    await expect(maintained).toBeVisible();
+
+    await revise.click();
+    await expect(
+      dialog.getByRole("heading", { name: "Ubah Rencana" }),
+    ).toBeVisible();
+    await noOverflow(page);
+    await targetSizes(dialog);
+    const submit = dialog.getByRole("button", { name: "Simpan Perubahan" });
+    await submit.click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      page.getByRole("heading", { name: "Rencana dipertahankan" }),
+    ).toHaveCount(2);
+
+    await revise.click();
+    // Each width exercises a different edit without touching the seed plan.
+    const newDate = new Date(Date.parse(today()) + 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    if (width !== 390) await dialog.getByLabel("Jumlah target").fill("72,50");
+    if (width !== 360) await dialog.getByLabel("Tanggal target").fill(newDate);
+    await submit.click();
+    const reason = dialog.getByLabel("Alasan Perubahan");
+    await expect(reason).toBeFocused();
+    await expect(reason).toHaveAttribute("aria-invalid", "true");
+    await reason.fill("Jadwal penjemputan hasil panen disesuaikan");
+    if (width === 360) await accessibility(page);
+
+    let writes = 0;
+    let release!: () => void;
+    const pendingWrite = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**${endpoint}/tinjauan`, async (route) => {
+      writes += 1;
+      await pendingWrite;
+      await route.continue();
+    });
+    try {
+      await submit.click();
+      const busy = dialog.getByRole("button", { name: "Menyimpan…" });
+      await expect(busy).toBeDisabled();
+      await dialog
+        .locator("form")
+        .evaluate((form) => (form as HTMLFormElement).requestSubmit());
+    } finally {
+      release();
+    }
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "Perubahan rencana tersimpan." }),
+    ).toBeVisible();
+    expect(writes).toBe(1);
+    await expect(
+      page.getByRole("heading", { name: "Riwayat Perubahan" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Jadwal penjemputan hasil panen disesuaikan"),
+    ).toBeVisible();
+    const saved = await (await page.request.get(endpoint)).json();
+    expect(saved.status).toBe("aktif");
+    expect(saved.target_berlaku).toEqual({
+      jumlah: width === 390 ? "65.00" : "72.50",
+      tanggal: width === 360 ? today() : newDate,
+    });
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Target diperbarui" }),
+    ).toHaveCount(1);
+    await expect(
+      page.getByRole("heading", { name: "Rencana dipertahankan" }),
+    ).toHaveCount(2);
+  });
+}
+
+test("manager records both decisions on a farmer's behalf", async ({
+  page,
+}) => {
+  const id = await reviewPlanFixture(page);
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await open(page, "/pengelola", "Ruang kerja Pengelola");
+  await page.getByRole("button", { name: "Masuk sebagai Pengelola" }).click();
+  await expect(
+    page.getByRole("navigation", { name: "Navigasi Pengelola" }),
+  ).toBeVisible();
+  await open(
+    page,
+    `/pengelola/panen/${id}?bagian=panen&komoditas=Tomat`,
+    /^Panen /,
+  );
+  await page.getByRole("link", { name: "Tinjau Rencana" }).click();
+  await expect(
+    page.getByText("Keputusan dicatat atas nama Pak Sinta."),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Navigasi Pengelola" })
+      .getByRole("link", { name: "Panen", exact: true }),
+  ).toHaveAttribute("href", "/pengelola?bagian=panen&komoditas=Tomat");
+  await page.getByRole("link", { name: "Pertahankan Rencana" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Atas nama Pak Sinta");
+  await dialog.getByRole("button", { name: "Pertahankan Rencana" }).click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "Keputusan untuk mempertahankan rencana tersimpan." }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Ubah Rencana" }).click();
+  await dialog.getByLabel("Jumlah target").fill("67");
+  await dialog
+    .getByLabel("Alasan Perubahan")
+    .fill("Penyesuaian hasil pemeriksaan lahan");
+  await dialog.getByRole("button", { name: "Simpan Perubahan" }).click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "Perubahan rencana tersimpan." }),
+  ).toBeVisible();
+  await expect(page.getByText("65 kg → 67 kg")).toBeVisible();
+  await expect(page.getByText(/Bu Rahma · atas nama Pak Sinta/)).toHaveCount(3);
+  await page.getByRole("link", { name: "Detail panen" }).click();
+  await page.getByRole("link", { name: "Kembali ke pemantauan" }).click();
+  await expect(page.getByLabel("Komoditas")).toHaveValue("Tomat");
+  await open(page, `/petani/panen/${id}`, /^Panen /);
+  await expect(page.getByText("65 kg → 67 kg")).toBeVisible();
+  await expect(page.getByText(/Bu Rahma · atas nama Pak Sinta/)).toHaveCount(3);
+});
+
+test("an available estimate stays separate from the target and actual harvest", async ({
+  page,
+}) => {
+  const id = await reviewPlanFixture(page);
+  const endpoint = `/api/v1/rencana-panen/${id}`;
+  const original = await (await page.request.get(endpoint)).json();
+  await page.route(`**${endpoint}/analitik`, (route) =>
+    route.fulfill({
+      json: {
+        rencana_id: id,
+        revisi_id: null,
+        perkiraan: {
+          status: "available",
+          estimasi: "42",
+          satuan: { id: 1, kode: "kg" },
+          metode: "model",
+          versi: "uji-1",
+          dihitung_at: `${today()}T08:00:00+07:00`,
+        },
+        risiko: {
+          status: "available",
+          level: "tinggi",
+          dasar: "Perkiraan di bawah target berlaku.",
+        },
+      },
+    }),
+  );
+  await open(page, `/petani/panen/${id}?aksi=tinjau`, "Tinjau rencana panen");
+  await expect(page.getByText("Perkiraan panen 42 kg")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Hasil tercatat" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Ubah Rencana" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Jumlah target")).toHaveValue("65,00");
+  await expect(dialog.getByLabel("Tanggal target")).toHaveValue(today());
+  await dialog.getByRole("button", { name: "Simpan Perubahan" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Rencana dipertahankan" }),
+  ).toBeVisible();
+  const saved = await (await page.request.get(endpoint)).json();
+  expect(saved).toEqual(original);
 });
 
 test("manager filters, traces records, and exports the filtered report", async ({
@@ -584,7 +808,7 @@ test("manager filters, traces records, and exports the filtered report", async (
     .last()
     .click();
   await expect(
-    page.getByRole("heading", { name: "Riwayat rencana dan panen" }),
+    page.getByRole("heading", { name: "Riwayat Perubahan" }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Target berlaku" }),
@@ -592,7 +816,7 @@ test("manager filters, traces records, and exports the filtered report", async (
   await page.getByRole("link", { name: "Kembali ke pemantauan" }).click();
   await expect(page.getByLabel("Komoditas")).toHaveValue("Tomat");
   await nav.getByRole("link", { name: "Residu", exact: true }).click();
-  await page.getByLabel("Status penanganan").selectOption("sebagian");
+  await chooseStatus(page, "Sebagian");
   await expect(
     page
       .getByRole("table", { name: "Catatan residu" })
@@ -630,7 +854,7 @@ test("manager filters, traces records, and exports the filtered report", async (
 
   await nav.getByRole("link", { name: "Residu", exact: true }).click();
   await page.getByLabel("Bulan catatan").selectOption("");
-  await page.getByLabel("Status penanganan").selectOption("");
+  await chooseStatus(page, "Semua");
   await page.getByRole("button", { name: "Muat ulang data" }).click();
   await expect(
     page.getByRole("table", { name: "Catatan residu" }).getByText(material),

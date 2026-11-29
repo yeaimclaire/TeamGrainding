@@ -18,6 +18,7 @@ const riskLabels: Record<
 type Info = { text: string; source: string; validator?: string };
 export type Analytics = {
   status: "available" | "insufficient_data" | "error" | "out_of_scope";
+  reference?: { id: number; proof: string };
   estimate?: {
     value: string;
     range?: [string, string];
@@ -104,6 +105,8 @@ export function normalizeAnalytics(
       ? [low, high]
       : undefined;
   const stale = payload.revisi_id !== plan.id_revisi;
+  const forecastId = forecast.id_perkiraan;
+  const proof = payload.referensi_tinjauan;
   const risk = object(payload.risiko);
   const label =
     typeof risk.level === "string" && Object.hasOwn(riskLabels, risk.level)
@@ -112,6 +115,14 @@ export function normalizeAnalytics(
   return {
     status: "available",
     ...content,
+    ...(!stale &&
+      typeof forecastId === "number" &&
+      Number.isSafeInteger(forecastId) &&
+      forecastId > 0 &&
+      typeof proof === "string" &&
+      /^[a-f0-9]{64}$/.test(proof) && {
+        reference: { id: forecastId, proof },
+      }),
     estimate: {
       value: forecast.estimasi,
       range,

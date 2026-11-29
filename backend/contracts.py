@@ -10,7 +10,9 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     StringConstraints,
+    model_serializer,
     model_validator,
 )
 
@@ -75,22 +77,31 @@ class PlanInput(Input):
 
 
 class RevisionInput(Input):
-    tanggal_target_baru: CalendarDate
-    jumlah_target_baru: Quantity
-    alasan: Reason
+    tanggal_target_baru: CalendarDate | None = None
+    jumlah_target_baru: Quantity | None = None
+    alasan: Note | None = None
 
 
 class ReviewInput(Input):
-    keputusan: Literal["pertahankan", "revisi"]
+    keputusan: Literal["pertahankan", "revisi", "maintain", "revise"]
     versi: PositiveId
     revisi: RevisionInput | None = None
     catatan: Note | None = None
     id_perkiraan: PositiveId | None = None
+    referensi_tinjauan: Annotated[str, StringConstraints(max_length=64)] | None = None
     status_analitik: AnalyticsStatus = "insufficient_data"
+
+    @model_serializer(mode="wrap")
+    def serialize_review(self, serialize: SerializerFunctionWrapHandler):
+        body = serialize(self)
+        if self.referensi_tinjauan is None:
+            # Preserve the fingerprint used by existing idempotency receipts.
+            body.pop("referensi_tinjauan", None)
+        return body
 
     @model_validator(mode="after")
     def match_decision(self):
-        if (self.keputusan == "revisi") != (self.revisi is not None):
+        if (self.keputusan in {"revisi", "revise"}) != (self.revisi is not None):
             raise ValueError("Lengkapi perubahan sesuai keputusan yang dipilih.")
         return self
 

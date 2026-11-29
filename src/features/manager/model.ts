@@ -28,6 +28,7 @@ export type PlanDetails = {
   konteks: Cultivation;
   rencana: Plan;
   linimasa: PlanEvent[];
+  izin_tinjauan: string[];
 };
 export type ResidueDetails = { konteks: Cultivation; residu: ResidueDetail };
 
@@ -58,6 +59,7 @@ export function currentSection(params: URLSearchParams): Section {
 
 export function dashboardUrl(params: URLSearchParams, section?: Section) {
   const next = new URLSearchParams(params);
+  next.delete("aksi");
   if (section) {
     next.delete("halaman");
     if (section === "ringkasan") next.delete("bagian");

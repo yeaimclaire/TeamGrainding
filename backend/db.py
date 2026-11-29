@@ -105,6 +105,14 @@ class Review(Authored, Base):
     catatan: Mapped[str | None] = mapped_column(String(500))
 
 
+class ReviewAttribution(Base):
+    __tablename__ = "atribusi_tinjauan_rencana"
+    id_tinjauan: Mapped[int] = mapped_column(
+        ForeignKey("tinjauan_rencana.id"), primary_key=True
+    )
+    id_petani: Mapped[int] = mapped_column(ForeignKey("pengguna.id"))
+
+
 class Revision(Authored, Base):
     __tablename__ = "revisi_rencana"
     __table_args__ = (CheckConstraint("jumlah_target_baru > 0"),)

@@ -1,32 +1,31 @@
 """Group-scoped monitoring endpoints for the desktop demonstration."""
 
-from logging import getLogger
 from secrets import compare_digest, token_urlsafe
 
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import select
 
+from .contracts import ReviewInput
 from .db import DEMO_MANAGER_ID, Cultivation, Farmer, Observation, Plan, Residue
 from .domain import (
     Actor,
     Problem,
     context_for,
     context_view,
-    current_target,
     observation_view,
     owned,
+    permitted,
     plan_timeline,
     plan_view,
     residue_view,
     scope,
 )
 
-LOGGER = getLogger(__name__)
 COOKIE = "grainding_manager_demo"
 PREFIX = "/api/v1/pengelola"
 
 
-def manager_router(get_session, *, demo, analytics_provider):
+def manager_router(get_session, *, demo, advisory, submit_review):
     router = APIRouter(prefix=PREFIX, tags=["Pengelola"])
     session_token = token_urlsafe(32)
     db_dependency = Depends(get_session)
@@ -123,20 +122,27 @@ def manager_router(get_session, *, demo, analytics_provider):
             "konteks": context_view(session, context),
             "rencana": plan_view(session, plan),
             "linimasa": plan_timeline(session, plan, actor),
+            "izin_tinjauan": [
+                action
+                for action in ("review_plan", "revise_plan")
+                if plan.status == "aktif" and permitted(actor, action)
+            ],
         }
+
+    @router.post("/panen/{key}/tinjauan", status_code=201)
+    def review(
+        key: int,
+        data: ReviewInput,
+        request: Request,
+        actor=manager,
+        session=db_dependency,
+    ):
+        return submit_review(key, data, session, actor, request)
 
     @router.get("/panen/{key}/analitik")
     def analytics(key: int, response: Response, actor=manager, session=db_dependency):
         response.headers["Cache-Control"] = "no-store"
-        plan, _ = owned(session, actor, Plan, key)
-        _, _, revision_id = current_target(session, plan)
-        try:
-            return analytics_provider(plan.id, revision_id)
-        except Exception:
-            LOGGER.exception("Manager analytics unavailable for plan %s", key)
-            raise Problem(
-                503, "ANALYTICS_UNAVAILABLE", "Perkiraan panen belum tersedia saat ini."
-            ) from None
+        return advisory.read(session, actor, key)
 
     @router.get("/residu/{key}")
     def residue(key: int, response: Response, actor=manager, session=db_dependency):

@@ -298,9 +298,12 @@ type WorkFormProps = {
   success: string;
   fields: FieldSpec[] | ((values: Values) => FieldSpec[]);
   initial?: Values;
-  submit: (values: Values, key: string) => Promise<string | void>;
+  submit: (
+    values: Values,
+    key: string,
+  ) => Promise<string | { success: string } | void>;
   warning?: string;
-  onConflict?: () => Promise<void>;
+  onConflict?: (values: Values) => Promise<Values | void>;
   submissionScope?: string;
 };
 
@@ -397,10 +400,12 @@ export function WorkForm({
     setProblem(undefined);
     setErrors({});
     try {
-      const destination = await receipt.submit(data, receipt.key);
+      const result = await receipt.submit(data, receipt.key);
       allowed.current = true;
-      refresh(success);
-      void navigate(destination ?? cancelTo, { replace: true });
+      refresh(typeof result === "object" ? result.success : success);
+      void navigate(typeof result === "string" ? result : cancelTo, {
+        replace: true,
+      });
     } catch (error) {
       const failure =
         error instanceof ApiProblem
@@ -426,7 +431,8 @@ export function WorkForm({
     inFlight.current = true;
     setBusy(true);
     try {
-      await onConflict();
+      const nextValues = await onConflict(values);
+      if (nextValues) setValues(nextValues);
       setProblem(undefined);
     } catch {
       report(
